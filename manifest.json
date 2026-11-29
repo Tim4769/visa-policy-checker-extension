@@ -1,0 +1,94 @@
+{
+  "manifest_version": 3,
+  "name": "Visa Policy Checker (Prototype)",
+  "version": "0.4.0",
+  "description": "Know before you fly: see visa and entry requirements beside your flight search.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "scripting",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.google.com/travel/*",
+    "https://*.kayak.com/*",
+    "https://*.momondo.com/*",
+    "https://*.expedia.com/*",
+    "https://*.orbitz.com/*",
+    "https://*.travelocity.com/*",
+    "https://*.priceline.com/*",
+    "https://*.skyscanner.com/*",
+    "https://*.skyscanner.net/*",
+    "https://*.trip.com/*",
+    "https://flights.booking.com/*",
+    "https://*.united.com/*",
+    "https://*.delta.com/*",
+    "https://*.aa.com/*",
+    "https://*.jetblue.com/*",
+    "https://*.alaskaair.com/*",
+    "https://*.southwest.com/*",
+    "https://*.aircanada.com/*",
+    "https://*.britishairways.com/*",
+    "https://*.ana.co.jp/*",
+    "https://*.jal.co.jp/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/travel/*",
+        "https://*.kayak.com/*",
+        "https://*.momondo.com/*",
+        "https://*.expedia.com/*",
+        "https://*.orbitz.com/*",
+        "https://*.travelocity.com/*",
+        "https://*.priceline.com/*",
+        "https://*.skyscanner.com/*",
+        "https://*.skyscanner.net/*",
+        "https://*.trip.com/*",
+        "https://flights.booking.com/*",
+        "https://*.united.com/*",
+        "https://*.delta.com/*",
+        "https://*.aa.com/*",
+        "https://*.jetblue.com/*",
+        "https://*.alaskaair.com/*",
+        "https://*.southwest.com/*",
+        "https://*.aircanada.com/*",
+        "https://*.britishairways.com/*",
+        "https://*.ana.co.jp/*",
+        "https://*.jal.co.jp/*"
+      ],
+      "js": [
+        "airports-data.js",
+        "rules.js",
+        "detector.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Open Visa Policy Checker",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
