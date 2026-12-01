@@ -1,119 +1,58 @@
-/* Visa Policy Checker: side panel UI. */
+/* Visa Policy Checker: side panel. The Travelers view is panelTravelers.js. */
 (() => {
   'use strict';
   const VPC = self.VPC;
+  const VPCTransit = self.VPCTransit;
+  const VPCAdvice = self.VPCAdvice;
+  const VPCTravelers = self.VPCTravelers;
+  const VPCItinerary = self.VPCItinerary;
+  const { element, initialOf } = self.VPCPanelTravelers;
   const $ = (id) => document.getElementById(id);
 
+  const PASSPORT_INDEX = {
+    label: 'Passport Index',
+    url: 'https://www.passportindex.org/travel-visa-checker/'
+  };
   const DEMO_URL = chrome.runtime.getURL('demo.html');
-
-  let profile = null;
-  let lastDetectedKey = null;
-  let currentResult = null;
-  let currentTrip = null;
-
-  // ---------- storage helpers ----------
-  const store = chrome.storage.local;
-  async function load(keys) { return store.get(keys); }
-
-  // ---------- tabs / views ----------
-  function showView(name) {
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
-    document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== `view-${name}`; });
-    if (name === 'saved') renderSaved();
-  }
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-  document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.goto)));
-
-  // ---------- static option lists ----------
-  function fillOptions() {
-    const list = $('airportList');
-    for (const [code, [city, cc]] of Object.entries(VPC.AIRPORTS)) {
-      const o = document.createElement('option');
-      o.value = code;
-      o.label = `${city}, ${VPC.countryName(cc)}`;
-      list.appendChild(o);
-    }
-    for (const sel of [$('passportInput'), $('residenceInput')]) {
-      const blank = document.createElement('option');
-      blank.value = ''; blank.textContent = 'Choose…';
-      sel.appendChild(blank);
-      for (const [code, name] of VPC.passportOptions()) {
-        const o = document.createElement('option');
-        o.value = code;
-        o.textContent = name;
-        sel.appendChild(o);
-      }
-    }
-    const other = document.createElement('option');
-    other.value = 'OTHER'; other.textContent = 'Another country';
-    $('residenceInput').appendChild(other);
-
-    for (const h of VPC.HELD_OPTIONS) {
-      const label = document.createElement('label');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox'; cb.value = h.id; cb.name = 'held';
-      label.append(cb, document.createTextNode(h.label));
-      $('heldList').appendChild(label);
-    }
-    $('reviewed').textContent = VPC.RULES_REVIEWED;
-    $('datasetDate').textContent = VPC.evaluateTrip({ passport: 'US' }, { from: 'JFK', to: 'CDG' }).datasetUpdated || 'unknown date';
-  }
-
-  // ---------- profile ----------
-  function renderProfileForm() {
-    $('passportInput').value = profile ? profile.passport : '';
-    $('residenceInput').value = profile ? profile.residence : '';
-    document.querySelectorAll('input[name="held"]').forEach((cb) => {
-      cb.checked = !!profile && profile.heldVisas.includes(cb.value);
-    });
-    const ex = profile && profile.example && VPC.EXAMPLE_PROFILES[profile.example];
-    const tag = $('personaTag');
-    tag.hidden = !ex;
-    tag.replaceChildren();
-    if (ex) {
-      const strong = document.createElement('strong');
-      strong.textContent = `Example persona: ${ex.name}`;
-      tag.append(strong, document.createTextNode(ex.blurb));
-    }
-  }
-
-  $('loadNatashaBtn').addEventListener('click', async () => {
-    const ex = VPC.EXAMPLE_PROFILES.natasha;
-    profile = { ...ex.profile, heldVisas: [...ex.profile.heldVisas], example: 'natasha' };
-    await store.set({ profile });
-    renderProfileForm();
-    runCheck();
-  });
-
-  $('profileForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    profile = {
-      passport: $('passportInput').value,
-      residence: $('residenceInput').value,
-      heldVisas: [...document.querySelectorAll('input[name="held"]:checked')].map((cb) => cb.value)
-    };
-    await store.set({ profile });
-    $('profileSaved').hidden = false;
-    setTimeout(() => { $('profileSaved').hidden = true; }, 1600);
-    runCheck();
-  });
-
-  $('deleteAllBtn').addEventListener('click', async () => {
-    if (!confirm('Delete your profile and all saved trips from this browser?')) return;
-    await store.clear();
-    profile = null;
-    renderProfileForm();
-    runCheck();
-    renderSaved();
-  });
-
-  // ---------- itinerary detection ----------
-  // The detector itself lives in detector.js + content.js, which run inside booking pages
-  // and push the route here as you search. This part asks for it and fills the form.
   const ALL_SITES = { origins: ['https://*/*'] };
+  const MARKS = {
+    danger: '!', warn: '?', ok: '✓', info: 'i', muted: '–', start: ''
+  };
+
+  const state = { travelers: [], activeId: null };
+  let done = {}; // checklist items ticked off, by item key
+  let lastDetectedKey = null;
+  let detectedRoute = null; // the last route read from a page, with its flights
+  let currentTrip = null;
   let activeTabId = null;
   let allSitesOn = false;
 
+  const store = chrome.storage.local;
+
+  function activeTraveler() {
+    return state.travelers.find((traveler) => traveler.id === state.activeId);
+  }
+
+  // ---------- views ----------
+  function showView(name) {
+    for (const tab of document.querySelectorAll('.tabs button')) {
+      if (tab.dataset.view === name) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
+    for (const view of document.querySelectorAll('.view')) {
+      view.hidden = view.id !== `view-${name}`;
+    }
+    if (name === 'saved') renderSaved();
+  }
+  for (const tab of document.querySelectorAll('.tabs button')) {
+    tab.addEventListener('click', () => showView(tab.dataset.view));
+  }
+  for (const link of document.querySelectorAll('[data-goto]')) {
+    link.addEventListener('click', () => showView(link.dataset.goto));
+  }
+  $('travelerBtn').addEventListener('click', () => showView('travelers'));
+
+  // ---------- reading the page ----------
   function siteLabel(hostOrUrl) {
     let host = String(hostOrUrl || '');
     try { host = new URL(host).hostname; } catch (e) { /* already a host name */ }
@@ -121,28 +60,39 @@
     return host === 'google.com' ? 'Google Flights' : host;
   }
 
-  function setChip(text, found) {
-    const chip = $('contextChip');
-    chip.textContent = text;
-    chip.classList.toggle('found', !!found);
+  function setLive(text) { $('liveText').textContent = text; }
+
+  function connectionCodes(slice) {
+    return slice.slice(0, -1).map((leg) => leg.to);
+  }
+
+  function dateOf(slice) {
+    return (slice && slice[slice.length - 1].date) || '';
   }
 
   function applyDetected(route, site) {
     const from = VPC.normalizeCode(route.from);
     const to = VPC.normalizeCode(route.to);
-    const via = VPC.normalizeCode(route.via);
     if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return;
-    setChip(`Detected on ${site} from ${route.method || 'the page'}: ${from} → ${to}${via ? ` via ${via}` : ''}`, true);
-    // Only overwrite the form when the detected route actually changes,
-    // so your manual edits aren't clobbered every time the page updates.
-    const key = `${from}-${to}-${via}`;
-    if (key !== lastDetectedKey) {
-      lastDetectedKey = key;
-      $('fromInput').value = from;
-      $('toInput').value = to;
-      $('viaInput').value = via;
-      runCheck();
-    }
+    setLive(`Reading ${site}`);
+    const slices = route.slices || [];
+    const stops = slices.length > 0 ? connectionCodes(slices[0]) : [];
+    // Only overwrite the form when the detected route actually changes, so
+    // edits made by hand stay when the page updates.
+    const key = JSON.stringify([from, to, slices, route.incomplete]);
+    if (key === lastDetectedKey) return;
+    lastDetectedKey = key;
+    useRoute({ from, to, stops, slices, incomplete: !!route.incomplete });
+  }
+
+  function useRoute(route, date) {
+    detectedRoute = route;
+    $('fromInput').value = route.from;
+    $('toInput').value = route.to;
+    $('viaInput').value = route.stops.join(', ');
+    $('dateInput').value = dateOf(route.slices[0]) || date || '';
+    openForm(false);
+    runCheck();
   }
 
   async function askTab(tabId) {
@@ -153,58 +103,53 @@
     }
   }
 
-  async function detectFromActiveTab() {
-    let tab;
-    try {
-      [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    } catch (err) {
-      setChip('Could not read the current tab.');
-      return;
-    }
-    if (!tab) return;
-    activeTabId = tab.id;
-
-    // Chrome only shows the extension the address of sites it is allowed to read.
-    if (!tab.url) {
-      setChip('This site isn’t on the built-in booking-site list. Enter a route below, or allow all websites.');
-      $('allowAllBtn').hidden = allSitesOn;
-      return;
-    }
-    $('allowAllBtn').hidden = true;
-
-    if (tab.url.startsWith(DEMO_URL)) {
-      const u = new URL(tab.url);
-      const from = u.searchParams.get('from');
-      const to = u.searchParams.get('to');
-      if (from && to) applyDetected({ from, to, method: 'the search boxes' }, 'the demo booking page');
-      else setChip('On the demo booking page: pick a route and it will be detected.');
-      return;
-    }
-    if (!/^https?:/.test(tab.url)) {
-      setChip('Open a flight search page, or enter a route below.');
-      return;
-    }
-
-    const site = siteLabel(tab.url);
-    let res = await askTab(tab.id);
-    if (!res) {
-      // Tabs opened before the extension was installed or reloaded have no detector yet.
-      try {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['airports-data.js', 'rules.js', 'detector.js', 'content.js'] });
-        res = await askTab(tab.id);
-      } catch (err) { /* pages Chrome won't let extensions read, like the Web Store */ }
-    }
-    if (!res) { setChip(`Couldn’t read ${site}. Enter a route below.`); return; }
-    if (!res.route) { setChip(`Watching ${site}. Search for a flight and the route will appear here automatically.`); return; }
-    applyDetected(res.route, site);
+  function detectDemo(url) {
+    const search = new URL(url).searchParams;
+    const route = { from: search.get('from'), to: search.get('to') };
+    if (route.from && route.to) applyDetected(route, 'the demo page');
+    else setLive('Pick a route on the demo page');
   }
 
-  // Live updates pushed by the page as you search (content.js, or the demo page).
-  chrome.runtime.onMessage.addListener((msg, sender) => {
-    if (!msg || msg.type !== 'route-detected' || !msg.route) return;
+  async function askSite(tab) {
+    const answer = await askTab(tab.id);
+    if (answer) return answer;
+    // Tabs opened before the extension was loaded have no detector yet.
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ['airports-data.js', 'territories.js', 'rules.js', 'itinerary.js', 'detector.js',
+          'content.js']
+      });
+    } catch (error) {
+      return null; // Chrome keeps extensions out of some pages
+    }
+    return askTab(tab.id);
+  }
+
+  async function detectFromActiveTab() {
+    const [tab] =
+      await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab) return;
+    activeTabId = tab.id;
+    // Chrome hides the address of sites the extension may not read.
+    $('allowAllBtn').hidden = !!tab.url || allSitesOn;
+    if (!tab.url) { setLive('Not reading this site'); return; }
+    if (tab.url.startsWith(DEMO_URL)) { detectDemo(tab.url); return; }
+    if (!/^https?:/.test(tab.url)) { setLive('Open a flight search'); return; }
+    const site = siteLabel(tab.url);
+    const answer = await askSite(tab);
+    if (!answer) setLive(`Can’t read ${site}`);
+    else if (!answer.route) setLive(`Waiting for a search on ${site}`);
+    else applyDetected(answer.route, site);
+  }
+
+  // Live updates pushed by the page as you search (or by the demo page).
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (!message || message.type !== 'route-detected' || !message.route) return;
     const fromDemo = (sender.url || '').startsWith(DEMO_URL);
     if (sender.tab ? sender.tab.id !== activeTabId : !fromDemo) return;
-    applyDetected(msg.route, fromDemo ? 'the demo booking page' : siteLabel(msg.page));
+    applyDetected(message.route,
+      fromDemo ? 'the demo page' : siteLabel(message.page));
   });
 
   let detectTimer = null;
@@ -212,286 +157,457 @@
     clearTimeout(detectTimer);
     detectTimer = setTimeout(detectFromActiveTab, 350);
   }
-  chrome.tabs.onActivated.addListener(() => { lastDetectedKey = null; scheduleDetect(); });
+  function detectAgain() {
+    lastDetectedKey = null;
+    scheduleDetect();
+  }
+  chrome.tabs.onActivated.addListener(detectAgain);
   chrome.tabs.onUpdated.addListener((_id, info, tab) => {
-    if (tab.active && (info.status === 'complete' || info.url)) scheduleDetect();
+    const isNewPage = info.status === 'complete' || !!info.url;
+    if (tab.active && isNewPage) scheduleDetect();
   });
-  $('rescanBtn').addEventListener('click', () => { lastDetectedKey = null; detectFromActiveTab(); });
+  $('rescanBtn').addEventListener('click', detectAgain);
 
   // ---------- website access ----------
   async function renderSiteAccess() {
     allSitesOn = await chrome.permissions.contains(ALL_SITES);
-    $('siteAccessText').textContent = allSitesOn
-      ? 'All websites (you allowed this).'
-      : 'Built-in flight booking and airline sites only.';
-    $('siteAccessBtn').textContent = allSitesOn ? 'Limit to booking sites' : 'Allow on all websites';
+    $('siteAccessText').textContent = allSitesOn ? 'all websites'
+      : 'booking and airline sites';
+    $('siteAccessBtn').textContent = allSitesOn ? 'Limit to booking sites'
+      : 'Allow all websites';
   }
 
-  // chrome.permissions.request must run straight from the click, so no awaiting before it.
+  // Chrome requires permissions.request to run straight from the click.
   function requestAllSites() {
     chrome.permissions.request(ALL_SITES).then(async (granted) => {
       await renderSiteAccess();
-      if (granted) { lastDetectedKey = null; detectFromActiveTab(); }
+      if (granted) detectAgain();
     });
   }
   $('allowAllBtn').addEventListener('click', requestAllSites);
   $('siteAccessBtn').addEventListener('click', () => {
     if (!allSitesOn) { requestAllSites(); return; }
-    chrome.permissions.remove(ALL_SITES).then(async () => { await renderSiteAccess(); detectFromActiveTab(); });
+    chrome.permissions.remove(ALL_SITES).then(async () => {
+      await renderSiteAccess();
+      detectAgain();
+    });
   });
 
-  // ---------- checking & rendering ----------
-  $('tripForm').addEventListener('submit', (e) => { e.preventDefault(); runCheck(); });
+  // ---------- the trip ----------
+  function openForm(isOpen) {
+    $('tripForm').hidden = !isOpen;
+    $('routeBtn').setAttribute('aria-expanded', isOpen);
+  }
+  $('routeBtn').addEventListener('click', () => openForm($('tripForm').hidden));
+  $('tripForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const unknown = unknownPlaces();
+    $('placeHint').hidden = unknown.length === 0;
+    $('placeHint').textContent =
+      `Can’t find ${unknown.join(', ')}. Try a nearby city or the country.`;
+    if (unknown.length > 0) return;
+    openForm(false);
+    runCheck();
+  });
+
+  function typedLayovers() {
+    return $('viaInput').value.split(',').map((text) => text.trim())
+      .filter(Boolean);
+  }
+
+  function unknownPlaces() {
+    return [$('fromInput').value, $('toInput').value, ...typedLayovers()]
+      .filter((text) => text.trim() && !VPC.placeCode(text));
+  }
 
   function readTrip() {
+    const from = VPC.placeCode($('fromInput').value) || '';
+    const to = VPC.placeCode($('toInput').value) || '';
+    const typed = typedLayovers().map(VPC.placeCode).filter(Boolean);
+    const matchesPage = !!detectedRoute && detectedRoute.from === from &&
+      detectedRoute.to === to && detectedRoute.stops.join() === typed.join();
+    // Use the page's own flights unless the boxes were edited by hand.
+    const isFromPage = matchesPage && detectedRoute.slices.length > 0;
+    const date = $('dateInput').value;
+    const keepsDates = isFromPage && date === dateOf(detectedRoute.slices[0]);
+    const slices = isFromPage
+      ? detectedRoute.slices.map((slice) => slice.map((leg) =>
+        keepsDates ? leg : { from: leg.from, to: leg.to }))
+      : [VPCItinerary.legsFromCodes([from, ...typed, to])];
     return {
-      from: VPC.normalizeCode($('fromInput').value),
-      to: VPC.normalizeCode($('toInput').value),
-      via: VPC.normalizeCode($('viaInput').value),
-      purpose: $('purposeInput').value
+      from, to, via: typed.join(', '), date, slices,
+      incomplete: matchesPage && detectedRoute.incomplete,
+      needsFlight: matchesPage && !isFromPage
     };
+  }
+
+  // Countries without an airport have codes like "@MC".
+  function codeLabel(code) { return code.replace('@', ''); }
+
+  function renderEnds(trip) {
+    const cityOf = (code) => (VPC.airportInfo(code) || { city: '' }).city;
+    $('routeBtn').hidden = !trip.from || !trip.to;
+    $('fromCode').textContent = codeLabel(trip.from);
+    $('toCode').textContent = codeLabel(trip.to);
+    $('fromCity').textContent = cityOf(trip.from);
+    $('toCity').textContent = cityOf(trip.to);
+    if ($('routeBtn').hidden) openForm(true);
   }
 
   async function runCheck() {
     const trip = readTrip();
-    $('needProfile').hidden = !!profile;
-    if (!profile || !trip.from || !trip.to) { $('result').hidden = true; return; }
-    const { demoOverrides = {} } = await load('demoOverrides');
+    const traveler = activeTraveler();
+    renderEnds(trip);
+    renderWho(traveler);
+    const isReady = VPCTravelers.isReady(traveler);
+    $('needTraveler').hidden = isReady;
+    $('result').hidden = !isReady || $('routeBtn').hidden;
+    if ($('result').hidden) return;
     currentTrip = trip;
-    currentResult = VPC.evaluateTrip(profile, trip, demoOverrides);
-    renderResult(trip, currentResult);
+    const { demoOverrides = {} } = await store.get('demoOverrides');
+    renderResult(trip, VPCAdvice.advise(traveler, trip, demoOverrides));
+    renderCompare(trip, demoOverrides);
   }
 
-  function addRow(dl, term, value) {
-    const dt = document.createElement('dt'); dt.textContent = term;
-    const dd = document.createElement('dd'); dd.textContent = value;
-    dl.append(dt, dd);
+  function renderWho(traveler) {
+    $('travelerName').textContent = traveler
+      ? traveler.name || 'Unnamed' : 'Add';
+    $('travelerInitial').textContent = traveler
+      ? initialOf(traveler.name) : '+';
   }
 
-  function placeLabel(code) {
-    const a = VPC.airportInfo(code);
-    return a ? `${a.city} (${code})` : code;
+  // How far to trust a source, so weak ones never look like checked ones.
+  function trustText(basis) {
+    return {
+      written: 'prototype rule, not checked',
+      dataset: `third-party, ${self.VPC_VISA_UPDATED}`,
+      official: `official, read ${VPCTransit.READ_ON}`,
+      summary: 'from a search summary',
+      lookup: 'look up your passport there'
+    }[basis];
   }
 
-  function renderResult(trip, r) {
-    $('result').hidden = false;
+  // "Source: <bold name>, how far to trust it"
+  function sourceLine(stop) {
+    if (!stop.basis || stop.basis === 'profile') return null;
+    const line = element('p', 'source', 'Source: ');
+    const link = stop.basis === 'dataset' ? PASSPORT_INDEX : stop.source;
+    line.append(link ? linkTo(link) : element('b', '', 'This prototype'),
+      `, ${trustText(stop.basis)}`);
+    return line;
+  }
 
-    const dl = $('summary');
-    dl.replaceChildren();
-    const ex = profile.example && VPC.EXAMPLE_PROFILES[profile.example];
-    if (ex) addRow(dl, 'Traveler:', `${ex.name} (example)`);
-    addRow(dl, 'Route:', `${placeLabel(trip.from)} → ${placeLabel(trip.to)}`);
-    addRow(dl, 'Passport:', VPC.passportLabel(profile.passport));
-    addRow(dl, 'Residence:', profile.residence === 'OTHER' ? 'Another country' : VPC.countryName(profile.residence));
-    addRow(dl, 'Purpose:', trip.purpose);
-    if (r.destination && r.destination !== profile.passport) {
-      addRow(dl, `${r.destinationName} visa:`, r.heldForDestination ? 'Held' : 'Not yet held');
+  function linkTo({ url, label }) {
+    const link = element('a', '', label);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    return link;
+  }
+
+  function linksOf(stop) {
+    const isShown = (link) => stop.basis === 'dataset'
+      ? link.url === PASSPORT_INDEX.url
+      : !!stop.source && link.url === stop.source.url;
+    return (stop.steps || []).filter((link) => !isShown(link)).map(linkTo);
+  }
+
+  function placeLine(stop) {
+    const line = element('div', 'place', '');
+    const place = VPC.airportInfo(stop.code);
+    line.append(element('b', '', codeLabel(stop.code)),
+      place ? ` ${place.city}` : '');
+    if (stop.role === 'Layover') line.append(', layover');
+    return line;
+  }
+
+  function station(stop) {
+    const item = element('li', `station ${stop.tone}`, '');
+    item.append(element('span', 'mark', MARKS[stop.tone]));
+    if (stop.role === 'Start') {
+      item.append(placeLine(stop));
+      return item;
     }
-
-    const banner = $('banner');
-    banner.className = `banner ${r.tone}`;
-    const icon = document.createElement('span');
-    icon.className = 'icon';
-    icon.textContent = { danger: '⚠', warn: '!', ok: '✓', info: 'i', muted: '?' }[r.tone];
-    const text = document.createElement('span');
-    text.textContent = r.headline;
-    banner.replaceChildren(icon, text);
-
-    $('changeAlert').hidden = !r.changeNote;
-    $('changeAlert').textContent = r.changeNote ? `Policy update: ${r.changeNote}` : '';
-
-    $('detail').textContent = r.detail;
-
-    // Where this answer came from, so dataset answers never look as solid as checked ones.
-    const basis = $('basis');
-    basis.className = `basis ${r.basis || 'none'}`;
-    basis.hidden = !r.basis;
-    basis.textContent = {
-      checked: `Hand-checked prototype rule with an official source (reviewed ${r.rulesReviewed}).`,
-      dataset: `From the Passport Index dataset (third-party, last updated ${r.datasetUpdated}). Not checked against an official source.`,
-      profile: 'Based on your profile and route.'
-    }[r.basis] || '';
-
-    const steps = $('steps');
-    steps.replaceChildren();
-    for (const s of r.steps) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = s.url; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = s.label;
-      li.appendChild(a);
-      steps.appendChild(li);
+    const box = element('details', '', '');
+    const summary = element('summary', '', '');
+    summary.append(placeLine(stop), element('div', 'answer', stop.short));
+    // Stops on the checklist already show their reason there.
+    if (stop.reason && !onChecklist(stop)) {
+      summary.append(element('div', 'reason', stop.reason));
     }
-    steps.hidden = r.steps.length === 0;
-
-    $('transit').hidden = !r.transitNote;
-    $('transit').textContent = r.transitNote || '';
-
-    const src = $('source');
-    src.replaceChildren();
-    if (r.source) {
-      const a = document.createElement('a');
-      a.href = r.source.url; a.target = '_blank'; a.rel = 'noopener';
-      a.textContent = r.source.label;
-      const u = document.createElement('span');
-      u.className = 'url';
-      u.textContent = r.source.url.replace(/^https:\/\/(www\.)?/, '');
-      src.append(a, u);
+    const more = element('div', 'more', '');
+    if (stop.changeNote) more.append(element('p', 'change', stop.changeNote));
+    more.append(element('p', '', stop.detail), ...linksOf(stop));
+    if (stop.isUnsure) {
+      more.append(element('p', '',
+        'Other visas can sometimes help. Ask the official source.'));
     }
+    const source = sourceLine(stop);
+    if (source) more.append(source);
+    box.append(summary, more);
+    item.append(box);
+    return item;
+  }
 
-    $('saveTripBtn').disabled = r.status === 'unknown';
-    $('saveTripBtn').textContent = 'Save this trip & follow updates';
+  function directionBlock(direction, index, count) {
+    const block = element('section', 'direction', '');
+    if (count > 1) {
+      block.append(element('h2', '', index === 0 ? 'Going' : 'Coming back'));
+    }
+    const line = element('ul', '', '');
+    line.append(...[direction.from, ...direction.stops].map(station));
+    block.append(line);
+    return block;
+  }
+
+  function checklistItem(trip, item) {
+    const key = [state.activeId, trip.from, trip.to, item.todo].join('|');
+    const row = element('li', '', '');
+    const label = element('label', '', '');
+    const box = element('input', '', '');
+    box.type = 'checkbox';
+    box.checked = !!done[key];
+    box.addEventListener('change', () => {
+      if (box.checked) done[key] = true;
+      else delete done[key];
+      store.set({ done });
+    });
+    const text = element('span', '', '');
+    text.append(element('b', '', item.todo));
+    if (item.codes.length > 0) text.append(` ${item.codes.map(codeLabel).join(', ')}`);
+    label.append(box, text);
+    row.append(label);
+    if (item.reason) row.append(element('p', 'reason', item.reason));
+    const source = item.stop && sourceLine(item.stop);
+    if (source) row.append(source);
+    return row;
+  }
+
+  function renderChecklists(trip, items) {
+    const lists = [
+      ['danger', 'caution', 'to sort out'], ['warn', 'checks', 'to check']
+    ];
+    for (const [tone, id, words] of lists) {
+      const matching = items.filter((item) => item.tone === tone);
+      $(id).hidden = matching.length === 0;
+      $(`${id}Title`).textContent = `${matching.length} ${words}`;
+      $(`${id}List`).replaceChildren(
+        ...matching.map((item) => checklistItem(trip, item)));
+    }
+  }
+
+  function onChecklist(stop) {
+    return stop.tone === 'danger' || stop.tone === 'warn';
+  }
+
+  function renderResult(trip, checked) {
+    const { tone, text } = VPCAdvice.verdict(checked);
+    $('verdict').hidden = checked.items.length > 0;
+    $('verdict').textContent = text;
+    $('verdict').className = `${tone}-text`;
+    renderChecklists(trip, checked.items);
+    const { directions } = checked;
+    $('directions').replaceChildren(...directions.map((direction, index) =>
+      directionBlock(direction, index, directions.length)));
+    $('pickFlight').hidden = !trip.needsFlight;
+    $('missing').hidden = !trip.incomplete;
+    $('saveTripBtn').textContent = 'Save trip';
+  }
+
+  // The same trip for everyone else, to compare document combinations.
+  function renderCompare(trip, overrides) {
+    const others = state.travelers.filter((traveler) =>
+      traveler.id !== state.activeId && VPCTravelers.isReady(traveler));
+    $('compare').hidden = others.length === 0;
+    $('compareList').replaceChildren(...others.map((traveler) => {
+      const { tone, text } =
+        VPCAdvice.verdict(VPCAdvice.advise(traveler, trip, overrides));
+      const row = element('button', '', traveler.name || 'Unnamed');
+      row.append(element('b', `${tone}-text`, text));
+      row.addEventListener('click', () => {
+        state.activeId = traveler.id;
+        travelersView.render();
+        saveTravelers();
+      });
+      return row;
+    }));
   }
 
   $('saveTripBtn').addEventListener('click', async () => {
-    if (!currentResult || !currentTrip) return;
-    const { savedTrips = [] } = await load('savedTrips');
-    const dup = savedTrips.find((t) => t.from === currentTrip.from && t.to === currentTrip.to && t.via === currentTrip.via);
-    if (dup) { $('saveTripBtn').textContent = 'Already saved ✓'; return; }
+    const { savedTrips = [], demoOverrides = {} } =
+      await store.get(['savedTrips', 'demoOverrides']);
+    const traveler = activeTraveler();
+    const isSame = (trip) => trip.profile.id === traveler.id &&
+      JSON.stringify(trip.slices) === JSON.stringify(currentTrip.slices);
+    $('saveTripBtn').textContent = 'Saved';
+    if (savedTrips.some(isSame)) return;
+    const checked = VPCAdvice.advise(traveler, currentTrip, demoOverrides);
     savedTrips.push({
-      id: Date.now().toString(36),
-      ...currentTrip,
-      profile: { ...profile },
-      snapshot: VPC.snapshotOf(currentResult),
-      tone: currentResult.tone,
-      savedAt: Date.now(),
-      lastChecked: Date.now(),
-      change: null
+      ...currentTrip, id: Date.now().toString(36),
+      profile: JSON.parse(JSON.stringify(traveler)),
+      ...answerOf(checked), lastChecked: Date.now(), change: null
     });
     await store.set({ savedTrips });
-    $('saveTripBtn').textContent = 'Saved ✓ (see Saved trips)';
   });
 
   // ---------- saved trips ----------
-  async function renderSaved() {
-    const { savedTrips = [] } = await load('savedTrips');
-    const list = $('tripList');
-    list.replaceChildren();
-    $('noTrips').hidden = savedTrips.length > 0;
+  function answerOf(checked) {
+    return {
+      snapshot: VPCTransit.snapshotOf(checked),
+      verdict: VPCAdvice.verdict(checked)
+    };
+  }
 
-    const changedCount = savedTrips.filter((t) => t.change).length;
-    $('savedBadge').hidden = changedCount === 0;
-    $('savedBadge').textContent = changedCount;
+  function smallButton(label, onClick) {
+    const node = element('button', 'link', label);
+    node.addEventListener('click', onClick);
+    return node;
+  }
 
-    for (const t of savedTrips) {
-      const li = document.createElement('li');
-      li.className = 'trip' + (t.change ? ' changed' : '');
+  async function changeSaved(edit) {
+    const { savedTrips = [], demoOverrides = {} } =
+      await store.get(['savedTrips', 'demoOverrides']);
+    await store.set({ savedTrips: edit(savedTrips, demoOverrides) });
+  }
 
-      const route = document.createElement('div');
-      route.className = 'route';
-      route.textContent = `${placeLabel(t.from)} → ${placeLabel(t.to)}`;
+  function accept(trip, overrides) {
+    const checked = VPCAdvice.advise(trip.profile, trip, overrides);
+    return { ...trip, ...answerOf(checked), change: null };
+  }
 
-      const pill = document.createElement('span');
-      pill.className = `pill ${t.tone}`;
-      pill.textContent = t.snapshot.headline;
+  function openSaved(trip) {
+    const slices = trip.slices || [];
+    const stops = slices.length > 0 ? connectionCodes(slices[0]) : [];
+    useRoute({
+      from: trip.from, to: trip.to, stops, slices,
+      incomplete: !!trip.incomplete
+    }, trip.date);
+    showView('trip');
+  }
 
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      meta.textContent = `Saved ${new Date(t.savedAt).toLocaleDateString()} · last checked ${new Date(t.lastChecked).toLocaleString()}`;
-
-      li.append(route, pill, meta);
-
-      if (t.change) {
-        const alert = document.createElement('div');
-        alert.className = 'change-alert';
-        alert.textContent = `Changed: ${t.change.note}`;
-        li.appendChild(alert);
-      }
-
-      const actions = document.createElement('div');
-      actions.className = 'actions';
-      const open = button('Open', () => {
-        $('fromInput').value = t.from; $('toInput').value = t.to; $('viaInput').value = t.via || '';
-        $('purposeInput').value = t.purpose;
-        showView('check'); runCheck();
-      });
-      actions.appendChild(open);
-      if (t.change) actions.appendChild(button('Mark reviewed', () => markReviewed(t.id)));
-      actions.appendChild(button('Delete', () => deleteTrip(t.id)));
-      li.appendChild(actions);
-
-      list.appendChild(li);
+  function savedRow(trip) {
+    const row = element('li', '', '');
+    const open = element('button', 'trip-open', '');
+    const path = [trip.from, trip.via, trip.to].filter(Boolean)
+      .map(codeLabel).join(', ');
+    const label = element('span', '', path);
+    if (trip.profile.name) label.append(` for ${trip.profile.name}`);
+    // Trips saved by older versions have no verdict.
+    const { tone, text } = trip.verdict ||
+      { tone: trip.tone, text: trip.snapshot.headline };
+    open.append(label, element('b', `${tone}-text`, text));
+    open.addEventListener('click', () => openSaved(trip));
+    const remove = element('button', 'remove', '×');
+    remove.setAttribute('aria-label', `Delete trip ${path}`);
+    remove.addEventListener('click', () => changeSaved((trips) =>
+      trips.filter((other) => other.id !== trip.id)));
+    row.append(open, remove);
+    if (trip.change) {
+      const note = element('div', 'change', `${trip.change.note} `);
+      note.append(smallButton('Mark reviewed', () => changeSaved(
+        (trips, overrides) => trips.map((other) =>
+          other.id === trip.id ? accept(other, overrides) : other))));
+      row.append(note);
     }
+    return row;
   }
 
-  function button(label, onClick) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'ghost small-btn'; b.textContent = label;
-    b.addEventListener('click', onClick);
-    return b;
+  async function renderSaved() {
+    const { savedTrips = [] } = await store.get('savedTrips');
+    const changed = savedTrips.filter((trip) => trip.change).length;
+    $('savedBadge').hidden = changed === 0;
+    $('savedBadge').textContent = changed;
+    $('noTrips').hidden = savedTrips.length > 0;
+    $('tripList').replaceChildren(...savedTrips.map(savedRow));
   }
 
-  async function markReviewed(id) {
-    const { savedTrips = [], demoOverrides = {} } = await load(['savedTrips', 'demoOverrides']);
-    const t = savedTrips.find((x) => x.id === id);
-    if (!t) return;
-    const r = VPC.evaluateTrip(t.profile, t, demoOverrides);
-    t.snapshot = VPC.snapshotOf(r);
-    t.tone = r.tone;
-    t.change = null;
-    await store.set({ savedTrips });
-  }
+  const recheck = () => chrome.runtime.sendMessage({ type: 'recheck' });
+  $('recheckBtn').addEventListener('click', recheck);
 
-  async function deleteTrip(id) {
-    const { savedTrips = [] } = await load('savedTrips');
-    await store.set({ savedTrips: savedTrips.filter((t) => t.id !== id) });
-  }
-
-  $('recheckBtn').addEventListener('click', async () => {
-    $('recheckBtn').textContent = 'Checking…';
-    await chrome.runtime.sendMessage({ type: 'recheck' });
-    $('recheckBtn').textContent = 'Recheck now';
-  });
-
+  // ---------- demo tools ----------
   $('simulateBtn').addEventListener('click', async () => {
-    const { savedTrips = [], demoOverrides = {} } = await load(['savedTrips', 'demoOverrides']);
-    if (!savedTrips.length) { alert('Save a trip first, then simulate a change.'); return; }
-    const versions = { ...(demoOverrides.versions || {}) };
-    const notes = { ...(demoOverrides.notes || {}) };
-    const today = new Date().toLocaleDateString();
-    for (const t of savedTrips) {
-      const dest = VPC.airportInfo(t.to);
-      if (!dest) continue;
-      const D = VPC.DESTINATIONS[dest.country];
-      versions[dest.country] = (versions[dest.country] || (D ? D.version : 1)) + 1;
-      notes[dest.country] = `(Demo) ${VPC.countryName(dest.country)}'s official entry guidance was updated on ${today}. Re-read the source before you travel.`;
+    const { savedTrips = [], demoOverrides = {} } =
+      await store.get(['savedTrips', 'demoOverrides']);
+    if (savedTrips.length === 0) { alert('Save a trip first.'); return; }
+    const versions = { ...demoOverrides.versions };
+    const notes = { ...demoOverrides.notes };
+    for (const trip of savedTrips) {
+      const place = VPC.airportInfo(trip.to);
+      if (!place) continue;
+      const rule = VPC.DESTINATIONS[place.country];
+      versions[place.country] =
+        (versions[place.country] || (rule ? rule.version : 1)) + 1;
+      notes[place.country] =
+        `Demo: ${VPC.countryName(place.country)} updated its entry page.`;
     }
     await store.set({ demoOverrides: { versions, notes } });
-    await chrome.runtime.sendMessage({ type: 'recheck' });
+    await recheck();
     runCheck();
   });
-
   $('resetDemoBtn').addEventListener('click', async () => {
     await store.remove('demoOverrides');
-    const { savedTrips = [] } = await load('savedTrips');
-    for (const t of savedTrips) {
-      const r = VPC.evaluateTrip(t.profile, t, {});
-      t.snapshot = VPC.snapshotOf(r); t.tone = r.tone; t.change = null;
-    }
-    await store.set({ savedTrips });
+    await changeSaved((trips) => trips.map((trip) => accept(trip, {})));
     runCheck();
   });
+  $('openDemo').addEventListener('click',
+    () => chrome.tabs.create({ url: DEMO_URL }));
 
-  $('openDemo').addEventListener('click', (e) => {
-    e.preventDefault();
-    chrome.tabs.create({ url: DEMO_URL });
+  // ---------- stored data ----------
+  async function saveTravelers() {
+    await store.set({ travelers: state.travelers, activeId: state.activeId });
+    runCheck();
+  }
+
+  async function loadTravelers() {
+    const saved =
+      await store.get(['travelers', 'activeId', 'profile', 'done']);
+    done = saved.done || {};
+    if (saved.travelers) {
+      state.travelers = saved.travelers;
+      state.activeId = saved.activeId;
+    } else if (saved.profile) {
+      state.travelers = [VPCTravelers.fromOldProfile(saved.profile)];
+      state.activeId = state.travelers[0].id;
+    }
+  }
+
+  $('deleteAllBtn').addEventListener('click', async () => {
+    if (!confirm('Delete every traveler and saved trip?')) return;
+    await store.clear();
+    state.travelers.length = 0;
+    done = {};
+    state.activeId = null;
+    travelersView.render();
+    runCheck();
+    renderSaved();
   });
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes.savedTrips) renderSaved();
-    if (changes.profile) { profile = changes.profile.newValue || null; renderProfileForm(); runCheck(); }
+    if (area === 'local' && changes.savedTrips) renderSaved();
   });
 
-  // ---------- init ----------
-  (async function init() {
-    fillOptions();
-    ({ profile = null } = await load('profile'));
-    renderProfileForm();
-    renderSaved();
+  function fillStaticText() {
+    for (const [code, [city]] of Object.entries(VPC.AIRPORTS)) {
+      const option = element('option', '', city);
+      option.value = code;
+      $('airportList').append(option);
+    }
+    $('entrySource').textContent = 'Passport Index, a third-party dataset ' +
+      `from ${self.VPC_VISA_UPDATED}. Japan and places it leaves out use ` +
+      'other sources, named in each answer. Exceptions for Canada and ' +
+      'Mexico are not checked.';
+    $('layoverSource').textContent = 'mostly official U.S., Canada, UK and ' +
+      `EU pages, read ${VPCTransit.READ_ON}. Each answer names its source.`;
+  }
+
+  let travelersView = null;
+  (async function start() {
+    fillStaticText();
+    await loadTravelers();
+    travelersView = self.VPCPanelTravelers.mount(state, saveTravelers);
     await renderSiteAccess();
-    $('needProfile').hidden = !!profile;
-    if (!profile) showView('profile');
+    renderSaved();
+    runCheck();
     detectFromActiveTab();
   })();
 })();

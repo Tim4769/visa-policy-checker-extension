@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Visa Policy Checker (Prototype)",
-  "version": "0.4.0",
+  "version": "0.9.0",
   "description": "Know before you fly: see visa and entry requirements beside your flight search.",
   "minimum_chrome_version": "116",
   "permissions": [

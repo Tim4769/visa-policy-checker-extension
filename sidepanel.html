@@ -7,128 +7,140 @@
   <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-  <header class="app-header">
-    <div>
-      <h1>Visa Policy Checker</h1>
-      <p class="tagline">Know before you fly.</p>
-    </div>
+  <header class="bar">
+    <nav class="tabs" aria-label="Views">
+      <button data-view="trip" aria-current="page">Trip</button>
+      <button data-view="travelers">Travelers</button>
+      <button data-view="saved">Saved<span id="savedBadge" class="badge" hidden></span></button>
+    </nav>
+    <button id="travelerBtn" class="who" title="Switch traveler">
+      <span id="travelerName"></span><span id="travelerInitial" class="avatar"></span>
+    </button>
   </header>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-view="check" class="active">Check</button>
-    <button role="tab" data-view="profile">Profile</button>
-    <button role="tab" data-view="saved">Saved trips <span id="savedBadge" class="badge" hidden></span></button>
-  </nav>
+  <main id="view-trip" class="view">
+    <div class="live">
+      <span id="liveText">Looking at this tab</span>
+      <button id="rescanBtn" class="link">Refresh</button>
+    </div>
+    <button id="allowAllBtn" class="button" hidden>Read flights on this site</button>
 
-  <!-- CHECK -->
-  <main id="view-check" class="view">
-    <div id="contextChip" class="chip">Looking at this tab…</div>
-    <button type="button" id="allowAllBtn" class="ghost allow-btn" hidden>Allow route detection on all websites</button>
-
-    <section class="card">
-      <h2 class="card-title">Itinerary <span class="muted small">confirm or edit</span></h2>
-      <form id="tripForm" class="route-form" autocomplete="off">
-        <label>From <input id="fromInput" list="airportList" maxlength="3" placeholder="JFK" required></label>
-        <span class="arrow" aria-hidden="true">→</span>
-        <label>To <input id="toInput" list="airportList" maxlength="3" placeholder="HND" required></label>
-        <label class="wide">Connection (optional) <input id="viaInput" list="airportList" maxlength="3" placeholder="e.g. ICN"></label>
-        <label class="wide">Purpose
-          <select id="purposeInput">
-            <option value="Tourism">Tourism</option>
-            <option value="Business (short visit)">Business (short visit)</option>
-          </select>
-        </label>
-        <div class="row wide">
-          <button type="submit" class="primary">Check requirements</button>
-          <button type="button" id="rescanBtn" class="ghost">Re-scan page</button>
-        </div>
-      </form>
+    <button id="routeBtn" class="route" aria-expanded="false" aria-controls="tripForm">
+      <span class="end"><b id="fromCode"></b><span id="fromCity"></span></span>
+      <span class="track" aria-hidden="true"></span>
+      <span class="end"><b id="toCode"></b><span id="toCity"></span></span>
+      <span class="edit">Edit</span>
+    </button>
+    <form id="tripForm" class="form" autocomplete="off">
+      <label>From<input id="fromInput" list="airportList" placeholder="City or code" required></label>
+      <label>To<input id="toInput" list="airportList" placeholder="City or country" required></label>
+      <label>Layovers<input id="viaInput" placeholder="Doha, Seoul"></label>
+      <label>Travel date<input id="dateInput" type="date"></label>
+      <p id="placeHint" class="hint wide" hidden></p>
+      <button type="submit" class="button primary wide">Check this trip</button>
       <datalist id="airportList"></datalist>
-    </section>
+    </form>
 
-    <section id="needProfile" class="card notice" hidden>
-      <p><strong>Set up your traveler profile first.</strong> Requirements depend on your passport, residence and visas.</p>
-      <button type="button" class="primary" data-goto="profile">Create profile</button>
+    <section id="needTraveler" class="empty" hidden>
+      <p>Who is flying?</p>
+      <button class="button primary" data-goto="travelers">Add a traveler</button>
     </section>
 
     <section id="result" hidden>
-      <dl id="summary" class="summary"></dl>
-      <div id="banner" class="banner"></div>
-      <div id="changeAlert" class="change-alert" hidden></div>
-      <p id="detail" class="detail"></p>
-      <p id="basis" class="basis" hidden></p>
-      <ul id="steps" class="steps"></ul>
-      <p id="transit" class="transit" hidden></p>
-      <div id="source" class="source"></div>
-      <button type="button" id="saveTripBtn" class="secondary">Save this trip &amp; follow updates</button>
+      <section id="caution" class="caution" hidden>
+        <h1 id="cautionTitle"></h1>
+        <ul id="cautionList" class="checklist"></ul>
+      </section>
+      <section id="checks" class="caution check" hidden>
+        <h1 id="checksTitle"></h1>
+        <ul id="checksList" class="checklist"></ul>
+      </section>
+      <h1 id="verdict"></h1>
+      <div id="directions"></div>
+      <p id="pickFlight" class="hint" hidden>Open a flight to check its layovers.</p>
+      <p id="missing" class="hint" hidden>One layover could not be read. Add it under Edit.</p>
+      <button id="saveTripBtn" class="button primary wide">Save trip</button>
+      <section id="compare" class="compare" hidden>
+        <h2>Same trip for</h2>
+        <div id="compareList"></div>
+      </section>
     </section>
 
-    <p class="footer-note">
-      Hand-checked prototype rules cover Japan, the UK, Canada, Mexico and the U.S. for 9 passports (reviewed
-      <span id="reviewed"></span>). Everything else comes from the third-party Passport Index dataset (updated
-      <span id="datasetDate"></span>). Short visits only, not verified: always confirm with the official source before you travel.
-      <br><a href="#" id="openDemo">Open the demo booking page</a>
-    </p>
+    <footer>
+      Prototype. Confirm with the official source.
+      <details>
+        <summary>About the data</summary>
+        <p>Entry rules: <span id="entrySource"></span></p>
+        <p>Layover rules: <span id="layoverSource"></span></p>
+        <button id="openDemo" class="link">Open the demo booking page</button>
+      </details>
+    </footer>
   </main>
 
-  <!-- PROFILE -->
-  <main id="view-profile" class="view" hidden>
-    <section class="card persona">
-      <h2 class="card-title">Example persona</h2>
-      <p class="small muted">Fill the profile with a fictional test persona for demos.</p>
-      <button type="button" id="loadNatashaBtn" class="secondary">Load Natasha Belova</button>
-    </section>
+  <main id="view-travelers" class="view" hidden>
+    <div id="travelerList" class="people" role="radiogroup" aria-label="Travelers"></div>
+    <div class="actions">
+      <button id="newTravelerBtn" class="button">New</button>
+      <button id="copyTravelerBtn" class="button">Duplicate</button>
+      <button id="natashaBtn" class="button">Add Natasha</button>
+    </div>
 
-    <form id="profileForm" class="card stack">
-      <h2 class="card-title">Traveler profile</h2>
-      <div id="personaTag" class="persona-tag" hidden></div>
-      <label>Passport
-        <select id="passportInput" required></select>
-      </label>
-      <label>Country of residence
-        <select id="residenceInput" required></select>
-      </label>
-      <fieldset>
-        <legend>Visas or statuses you already hold</legend>
-        <div id="heldList" class="checks"></div>
-      </fieldset>
-      <div class="row">
-        <button type="submit" class="primary">Save profile</button>
-        <span id="profileSaved" class="muted small" hidden>Saved ✓</span>
-      </div>
+    <form id="travelerForm" class="form" autocomplete="off" hidden>
+      <label class="wide">Name<input id="nameInput" maxlength="40" placeholder="Any name"></label>
+      <label>Passport<select id="passportInput"></select></label>
+      <label>Expires<input id="passportExpires" type="date"></label>
+      <label class="wide">Lives in<select id="residenceInput"></select></label>
     </form>
 
-    <section class="card privacy">
-      <h2 class="card-title">Your data</h2>
-      <p class="small">Your profile and saved trips stay in this browser (<code>chrome.storage.local</code>). Nothing is sent to a server. On sites it may read, the extension only looks for the flight route (search boxes, link, title) and passes it to this panel.</p>
-      <p class="small"><strong>Route detection runs on:</strong> <span id="siteAccessText">…</span></p>
-      <button type="button" id="siteAccessBtn" class="ghost">Allow on all websites</button>
-      <button type="button" id="deleteAllBtn" class="danger-btn">Delete all my data</button>
+    <section id="documents" hidden>
+      <h2>Documents</h2>
+      <p id="noDocuments" class="hint">None yet. Add a visa or permit to see what changes.</p>
+      <ul id="documentList" class="documents"></ul>
+      <form id="documentForm" class="form">
+        <label>Type<select id="documentKind"></select></label>
+        <label>Country<select id="documentCountry" required></select></label>
+        <label>Expires<input id="documentExpires" type="date"></label>
+        <button type="submit" class="button">Add document</button>
+      </form>
+      <button id="deleteTravelerBtn" class="link danger">Delete this traveler</button>
     </section>
+
+    <footer>
+      Stays in this browser. No document numbers.
+      <details>
+        <summary>Privacy</summary>
+        <p>Reads flights on: <span id="siteAccessText"></span></p>
+        <button id="siteAccessBtn" class="link"></button>
+        <button id="deleteAllBtn" class="link danger">Delete all my data</button>
+      </details>
+    </footer>
   </main>
 
-  <!-- SAVED -->
   <main id="view-saved" class="view" hidden>
-    <div class="row space">
-      <h2 class="card-title">Saved trips</h2>
-      <button type="button" id="recheckBtn" class="ghost">Recheck now</button>
+    <div class="live">
+      <span>Checked every 12 hours</span>
+      <button id="recheckBtn" class="link">Check now</button>
     </div>
-    <p id="noTrips" class="muted">No saved trips yet. Check a route and press “Save this trip”.</p>
-    <ul id="tripList" class="trip-list"></ul>
-
-    <section class="card demo">
-      <h2 class="card-title">Demo: policy change alert</h2>
-      <p class="small">Pretend the official guidance for your saved trips' destinations was just updated, then recheck. You'll get a Chrome notification and a “changed” badge.</p>
-      <div class="row">
-        <button type="button" id="simulateBtn" class="secondary">Simulate a policy change</button>
-        <button type="button" id="resetDemoBtn" class="ghost">Reset demo</button>
-      </div>
-    </section>
+    <p id="noTrips" class="hint">Save a trip to get alerts when an answer changes.</p>
+    <ul id="tripList" class="trips"></ul>
+    <footer>
+      <details>
+        <summary>Demo tools</summary>
+        <button id="simulateBtn" class="link">Simulate a policy change</button>
+        <button id="resetDemoBtn" class="link">Reset</button>
+      </details>
+    </footer>
   </main>
 
   <script src="airports-data.js"></script>
   <script src="visa-data.js"></script>
+  <script src="territories.js"></script>
   <script src="rules.js"></script>
+  <script src="travelers.js"></script>
+  <script src="transit.js"></script>
+  <script src="advice.js"></script>
+  <script src="itinerary.js"></script>
+  <script src="panelTravelers.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>
