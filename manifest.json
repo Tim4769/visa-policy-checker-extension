@@ -67,7 +67,9 @@
       ],
       "js": [
         "airports-data.js",
+        "territories.js",
         "rules.js",
+        "itinerary.js",
         "detector.js",
         "content.js"
       ],

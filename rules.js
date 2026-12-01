@@ -9,39 +9,19 @@
 (function (root) {
   'use strict';
 
-  const RULES_REVIEWED = 'November 2026';
-
-  const COUNTRIES = {
-    US: 'United States', JP: 'Japan', GB: 'United Kingdom', CA: 'Canada',
-    MX: 'Mexico', CN: 'China', IN: 'India', KR: 'South Korea', BY: 'Belarus'
-  };
-
   const PASSPORT_ADJ = {
     US: 'U.S.', JP: 'Japanese', GB: 'British', CA: 'Canadian',
     MX: 'Mexican', CN: 'Chinese', IN: 'Indian', KR: 'South Korean', BY: 'Belarusian'
   };
 
-  // Example personas for demos and user testing (fictional people).
-  const EXAMPLE_PROFILES = {
-    natasha: {
-      name: 'Natasha Belova',
-      blurb: '21 · CMU Psychology junior · F-1 international student from Belarus · travels 3–4 times a year',
-      profile: { passport: 'BY', residence: 'US', heldVisas: ['US'] }
-    }
-  };
-
-  // Visas / statuses a traveler can mark as already held.
-  const HELD_OPTIONS = [
-    { id: 'US', label: 'U.S. visa (valid)' },
-    { id: 'US_PR', label: 'U.S. green card (permanent resident)' },
-    { id: 'JP', label: 'Japan visa' },
-    { id: 'GB', label: 'UK visa' },
-    { id: 'CA', label: 'Canada visa' },
-    { id: 'SCHENGEN', label: 'Schengen visa' }
-  ];
-
   // Airport / metro codes -> [city, country]. Metro codes come first so city-name lookups prefer them.
   const AIRPORTS = {
+    // Metro codes that are not airports of their own
+    MOW: ['Moscow', 'RU'], RIO: ['Rio de Janeiro', 'BR'], JKT: ['Jakarta', 'ID'],
+    BUH: ['Bucharest', 'RO'], REK: ['Reykjavik', 'IS'], TCI: ['Tenerife', 'ES'],
+    YEA: ['Edmonton', 'CA'], DTT: ['Detroit', 'US'], SPK: ['Sapporo', 'JP'],
+    BHZ: ['Belo Horizonte', 'BR'], MMA: ['Malmo', 'SE'], IEV: ['Kyiv', 'UA'],
+    EAP: ['Basel', 'CH'], IZM: ['Izmir', 'TR'],
     // United States
     NYC: ['New York', 'US'], JFK: ['New York', 'US'], LGA: ['New York', 'US'], EWR: ['Newark', 'US'],
     WAS: ['Washington', 'US'], IAD: ['Washington', 'US'], DCA: ['Washington', 'US'],
@@ -54,7 +34,7 @@
     SAT: ['San Antonio', 'US'], MSY: ['New Orleans', 'US'], DEN: ['Denver', 'US'], SLC: ['Salt Lake City', 'US'],
     PHX: ['Phoenix', 'US'], LAS: ['Las Vegas', 'US'], LAX: ['Los Angeles', 'US'], SAN: ['San Diego', 'US'],
     SFO: ['San Francisco', 'US'], SJC: ['San Jose', 'US'], OAK: ['Oakland', 'US'], SEA: ['Seattle', 'US'],
-    PDX: ['Portland', 'US'], HNL: ['Honolulu', 'US'], ANC: ['Anchorage', 'US'], SJU: ['San Juan', 'US'],
+    PDX: ['Portland', 'US'], HNL: ['Honolulu', 'US'], ANC: ['Anchorage', 'US'], SJU: ['San Juan', 'PR'],
     // Canada
     YTO: ['Toronto', 'CA'], YYZ: ['Toronto', 'CA'], YMQ: ['Montreal', 'CA'], YUL: ['Montreal', 'CA'],
     YVR: ['Vancouver', 'CA'], YYC: ['Calgary', 'CA'], YEG: ['Edmonton', 'CA'], YOW: ['Ottawa', 'CA'], YHZ: ['Halifax', 'CA'],
@@ -98,9 +78,10 @@
     SYD: ['Sydney', 'AU'], MEL: ['Melbourne', 'AU'], AKL: ['Auckland', 'NZ']
   };
 
-  // Display names for every country an airport can be in. (COUNTRIES above is only the
-  // passports this prototype has rules for, so it must stay short.)
-  const COUNTRY_NAMES = Object.assign({
+  // Display names that read better than the airport dataset's names.
+  const COUNTRY_NAMES = {
+    US: 'United States', JP: 'Japan', GB: 'United Kingdom', CA: 'Canada',
+    MX: 'Mexico', CN: 'China', IN: 'India', KR: 'South Korea', BY: 'Belarus',
     BS: 'the Bahamas', JM: 'Jamaica', DO: 'the Dominican Republic', CR: 'Costa Rica', PA: 'Panama',
     CO: 'Colombia', PE: 'Peru', CL: 'Chile', BR: 'Brazil', AR: 'Argentina', IE: 'Ireland',
     FR: 'France', DE: 'Germany', NL: 'the Netherlands', BE: 'Belgium', ES: 'Spain', PT: 'Portugal',
@@ -110,7 +91,7 @@
     IL: 'Israel', EG: 'Egypt', MA: 'Morocco', ET: 'Ethiopia', KE: 'Kenya', NG: 'Nigeria',
     ZA: 'South Africa', HK: 'Hong Kong', TW: 'Taiwan', SG: 'Singapore', TH: 'Thailand',
     MY: 'Malaysia', PH: 'the Philippines', ID: 'Indonesia', VN: 'Vietnam', AU: 'Australia', NZ: 'New Zealand'
-  }, COUNTRIES);
+  };
 
   // ---- Full airport list (airports-data.js, generated from OurAirports) ----
   // AIRPORTS above stays as hand-picked overrides: metro codes (NYC, LON, TYO) and nicer city names.
@@ -124,7 +105,7 @@
 
   // Lower case, no accents, no "(…)" or ", state" part: "São Paulo (Guarulhos)" -> "sao paulo".
   function normCity(text) {
-    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, '\'').toLowerCase()
       .replace(/\s*\(.*$/, '').trim();
   }
 
@@ -155,144 +136,111 @@
     .sort((a, b) => b.length - a.length) // longer first, so "new delhi" beats "delhi"
     .map((name) => [new RegExp(`(^|[^a-z])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`), CITY_INDEX[name]]);
 
+  const SCHENGEN = new Set(('AT BE BG HR CZ DK EE FI FR DE GR HU IS IT LV LI LT ' +
+    'LU MT NL NO PL PT RO SK SI ES SE CH').split(' '));
+
   const L = (label, url) => ({ label, url });
 
+  // Japan's eVISA depends on where the traveler lives. From the official page
+  // read on 30 November 2026 (page dated 15 May 2026).
+  const JAPAN_EVISA_PAGE = L('Japan: the JAPAN eVISA system', 'https://www.mofa.go.jp/j_info/visit/visa/visaonline.html');
+  const JAPAN_ONLINE = new Set(['AU', 'BR', 'KH', 'CA', 'SA', 'ZA', 'TW', 'GB', 'US']);
+  const JAPAN_BY_AGENCY = new Set(['HK', 'IN', 'ID', 'MO', 'MN', 'KR', 'SG', 'AE']);
+  const JAPAN_OWN_NATIONALS = new Set(['CN', 'PH', 'VN']);
+
+  function japanVisa(p, residence) {
+    const answer = (status, detail, because) =>
+      ({ status, detail, because, basis: 'official', source: JAPAN_EVISA_PAGE });
+    const home = { US: 'the U.S.', GB: 'the UK' }[residence] || countryName(residence);
+    if (JAPAN_ONLINE.has(residence)) {
+      return answer('evisa_required',
+        `People living in ${home} can apply for a Japan eVISA online for tourism.`,
+        `You live in ${home}, so you can apply online.`);
+    }
+    if (JAPAN_BY_AGENCY.has(residence) || (JAPAN_OWN_NATIONALS.has(p) && p === residence)) {
+      return answer('evisa_required',
+        'The eVISA application goes through an accredited agency where you live. Some nationalities need a packaged tour.',
+        `You live in ${home}, so you apply through an agency.`);
+    }
+    return answer('visa_required',
+      'Japan\'s eVISA is not open to people living where you do. Apply at the Japanese embassy or consulate that covers your home.');
+  }
+
+  // What the dataset cannot express: official pages, the name of an online
+  // authorization, and visas that change the answer (exceptions). The
+  // exceptions for Canada and Mexico are hand-written and not checked against
+  // the official pages.
   const DESTINATIONS = {
     JP: {
       version: 1,
       source: L('Japan Ministry of Foreign Affairs', 'https://www.mofa.go.jp/j_info/visit/visa/index.html'),
-      rule(p) {
-        if (['US', 'GB', 'CA', 'KR', 'MX'].includes(p)) {
-          return {
-            status: 'visa_free',
-            detail: 'This passport is on Japan\'s visa-exemption list for short-term stays. Check the allowed length of stay for your nationality and that your passport is valid for the whole trip.',
-            steps: [L('Check the visa-exemption list', 'https://www.mofa.go.jp/j_info/visit/visa/short/novisa.html')]
-          };
-        }
-        return {
-          status: 'visa_required',
-          detail: 'This passport is not on Japan\'s visa-exemption list, so you need a visa before travel. Depending on your nationality and where you live, you may be able to apply online through JAPAN eVISA; otherwise apply at the Japanese embassy or consulate that covers where you live.',
-          steps: [
-            L('Review eVISA eligibility', 'https://www.mofa.go.jp/j_info/visit/visa/visaonline.html'),
-            L('Prepare application documents', 'https://www.mofa.go.jp/j_info/visit/visa/index.html'),
-            L('Read official entry guidance', 'https://www.mofa.go.jp/j_info/visit/visa/short/novisa.html')
-          ]
-        };
-      }
-    },
-
-    GB: {
-      version: 1,
-      source: L('GOV.UK: Check if you need a UK visa', 'https://www.gov.uk/check-uk-visa'),
-      rule(p) {
-        if (['US', 'CA', 'JP', 'KR', 'MX'].includes(p)) {
-          return {
-            status: 'eta_required', authName: 'UK ETA',
-            detail: 'Visitors with this passport do not need a visa for a short visit, but need an Electronic Travel Authorisation (ETA) before travelling.',
-            steps: [
-              L('Apply for an ETA', 'https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta'),
-              L('Confirm with the official checker', 'https://www.gov.uk/check-uk-visa')
-            ]
-          };
-        }
-        return {
-          status: 'visa_required',
-          detail: 'Visitors with this passport generally need a Standard Visitor visa before travelling to the UK.',
-          steps: [
-            L('Read about the Standard Visitor visa', 'https://www.gov.uk/standard-visitor'),
-            L('Prepare your application', 'https://www.gov.uk/standard-visitor/apply-standard-visitor-visa'),
-            L('Confirm with the official checker', 'https://www.gov.uk/check-uk-visa')
-          ]
-        };
-      }
-    },
-
-    CA: {
-      version: 1,
-      source: L('Government of Canada: What you need to enter Canada', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html'),
-      rule(p, held) {
-        const eta = L('Apply for an eTA', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta.html');
-        const check = L('Confirm what you need', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html');
-        if (p === 'US') {
-          return { status: 'visa_free', detail: 'U.S. citizens need a valid U.S. passport, not a visa or eTA, for a short visit.', steps: [check] };
-        }
-        if (['GB', 'JP', 'KR'].includes(p)) {
-          return { status: 'eta_required', authName: 'Canada eTA', detail: 'Visitors with this passport flying to Canada need an Electronic Travel Authorization (eTA).', steps: [eta, check] };
-        }
-        if (p === 'MX') {
-          if (held.has('US') || held.has('CA')) {
-            return { status: 'eta_required', authName: 'Canada eTA', detail: 'Mexican citizens flying to Canada can use an eTA instead of a visa if they hold a valid U.S. nonimmigrant visa or held a Canadian visa in the last 10 years.', steps: [eta, check] };
-          }
-          return { status: 'visa_required', detail: 'Mexican citizens without a valid U.S. nonimmigrant visa (or a Canadian visa in the last 10 years) need a visitor visa to fly to Canada.', steps: [L('Read about the visitor visa', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/about-visitor-visa.html'), check] };
-        }
-        return {
-          status: 'visa_required',
-          detail: 'Visitors with this passport need a visitor visa before travelling to Canada.',
-          steps: [L('Read about the visitor visa', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/about-visitor-visa.html'), check]
-        };
+      links: {
+        visa_free: [L('Check the visa-exemption list', 'https://www.mofa.go.jp/j_info/visit/visa/short/novisa.html')],
+        visa_required: [],
+        evisa_required: []
       },
-      // Applies to every passport whose normal answer is a visa or eTA.
-      exceptions(p, held) {
-        if (!held.has('US_PR')) return null;
-        return {
-          status: 'visa_free_conditional',
-          detail: 'Lawful permanent residents of the U.S. generally do not need a visa or eTA, but must carry their passport and a valid green card.',
-          steps: [L('Confirm what you need', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html')]
-        };
+      exceptions(p, held, residence) { return japanVisa(p, residence); }
+    },
+    GB: {
+      version: 1, etaName: 'UK ETA',
+      source: L('GOV.UK: Check if you need a UK visa', 'https://www.gov.uk/check-uk-visa'),
+      links: {
+        eta_required: [L('Apply for an ETA', 'https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta')],
+        visa_required: [L('Read about the Standard Visitor visa', 'https://www.gov.uk/standard-visitor')]
       }
     },
-
+    CA: {
+      version: 1, etaName: 'Canada eTA',
+      source: L('Government of Canada: What you need to enter Canada', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/entry-requirements-country.html'),
+      links: {
+        eta_required: [L('Apply for an eTA', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/eta.html')],
+        visa_required: [L('Read about the visitor visa', 'https://www.canada.ca/en/immigration-refugees-citizenship/services/visit-canada/about-visitor-visa.html')]
+      },
+      exceptions(p, held) {
+        if (held.has('US_PR')) {
+          return {
+            status: 'visa_free_conditional',
+            detail: 'Lawful permanent residents of the U.S. generally do not need a visa or eTA, but must carry their passport and a valid green card.'
+          };
+        }
+        if (p === 'MX' && (held.has('US') || held.has('CA'))) {
+          return {
+            status: 'eta_required',
+            detail: 'Mexican citizens flying to Canada can use an eTA instead of a visa if they hold a valid U.S. nonimmigrant visa or held a Canadian visa in the last 10 years.'
+          };
+        }
+        return null;
+      }
+    },
     MX: {
       version: 1,
       source: L('Government of Mexico: Consular services', 'https://consulmex.sre.gob.mx/'),
-      rule(p, held) {
-        const consul = L('Read official consular guidance', 'https://consulmex.sre.gob.mx/');
-        const inm = L('National Migration Institute (INM)', 'https://www.gob.mx/inm');
-        if (['US', 'CA', 'GB', 'JP', 'KR'].includes(p)) {
-          return { status: 'visa_free', detail: 'Visitors with this passport do not need a visa for a short tourist visit. The length of stay is decided by the officer at entry.', steps: [inm, consul] };
-        }
-        return { status: 'visa_required', detail: 'Visitors with this passport generally need a Mexican visa unless they hold certain other visas or residence permits.', steps: [consul, inm] };
-      },
+      links: {},
       exceptions(p, held) {
-        const accepted = ['US', 'US_PR', 'CA', 'GB', 'JP', 'SCHENGEN'].filter((v) => held.has(v));
-        if (!accepted.length) return null;
+        if (!['US', 'US_PR', 'CA', 'GB', 'JP', 'SCHENGEN'].some((id) => held.has(id))) return null;
         return {
           status: 'visa_free_conditional',
-          detail: 'Mexico generally accepts a valid visa (or permanent residence) from the U.S., Canada, Japan, the UK or the Schengen Area in place of a Mexican visa for short visits. It must be valid for your whole stay.',
-          steps: [L('Read official consular guidance', 'https://consulmex.sre.gob.mx/'), L('National Migration Institute (INM)', 'https://www.gob.mx/inm')]
+          detail: 'Mexico generally accepts a valid visa (or permanent residence) from the U.S., Canada, Japan, the UK or the Schengen Area in place of a Mexican visa for short visits. It must be valid for your whole stay.'
         };
       }
     },
-
     US: {
-      version: 1,
+      version: 1, etaName: 'U.S. ESTA',
       source: L('U.S. Department of State: Visitor visa', 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html'),
-      rule(p) {
-        const visitor = L('Read about visitor visas', 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visitor.html');
-        if (p === 'CA') {
-          return { status: 'visa_free', detail: 'Canadian citizens generally do not need a visa for a short visit to the U.S.', steps: [L('CBP travel guidance', 'https://www.cbp.gov/travel')] };
-        }
-        if (['GB', 'JP', 'KR'].includes(p)) {
-          return {
-            status: 'eta_required', authName: 'U.S. ESTA',
-            detail: 'This passport is in the Visa Waiver Program. You need an approved ESTA before boarding a flight to the U.S.',
-            steps: [L('Apply for ESTA', 'https://esta.cbp.dhs.gov/'), L('Read about the Visa Waiver Program', 'https://travel.state.gov/content/travel/en/us-visas/tourism-visit/visa-waiver-program.html')]
-          };
-        }
-        return { status: 'visa_required', detail: 'Visitors with this passport generally need a B-1/B-2 visitor visa before travelling to the U.S.', steps: [visitor] };
+      links: {
+        eta_required: [L('Apply for ESTA', 'https://esta.cbp.dhs.gov/')],
+        visa_free: [L('CBP travel guidance', 'https://www.cbp.gov/travel')]
       }
     }
   };
+  const NO_DETAILS = { links: {}, exceptions: null };
 
-  // ---- Third-party dataset for every other passport/destination pair (visa-data.js) ----
-  const VISA_UPDATED = root.VPC_VISA_UPDATED || null;
+  // ---- Third-party dataset for every passport and destination (visa-data.js) ----
   const VISA_DESTS = typeof root.VPC_VISA_DESTS === 'string' ? root.VPC_VISA_DESTS.split(',') : [];
   const VISA_DEST_INDEX = {};
   VISA_DESTS.forEach((d, i) => { VISA_DEST_INDEX[d] = i; });
   const VISA_ROWS = {};
   for (const [pp, row] of Object.entries(root.VPC_VISA_DATA || {})) VISA_ROWS[pp] = row.split(',');
-  // Passports the hand-checked rules were written for. Anyone else gets the dataset answer.
-  const HAND_PASSPORTS = new Set(Object.keys(COUNTRIES));
   const NEEDS_SOMETHING = new Set(['visa_required', 'evisa_required', 'eta_required']);
 
   function datasetToken(p, d) {
@@ -318,7 +266,7 @@
     else if (tok === 'F') r = { status: 'visa_free', detail: `${who(p)} can visit ${dn} without a visa.` };
     else if (tok === 'A') r = { status: 'visa_on_arrival', detail: `${who(p)} can get a visa on arrival in ${dn}. Expect a fee and some paperwork at the airport.` };
     else if (tok === 'E') r = { status: 'evisa_required', detail: `${who(p)} need an e-visa for ${dn}, applied for online before travel.` };
-    else if (tok === 'T') r = { status: 'eta_required', authName: 'Electronic travel authorization', detail: `${who(p)} need an electronic travel authorization for ${dn} before travel. It is usually a short online form.` };
+    else if (tok === 'T') r = { status: 'eta_required', detail: `${who(p)} need an electronic travel authorization for ${dn} before travel. It is usually a short online form.` };
     else if (tok === 'R') r = { status: 'visa_required', detail: `${who(p)} need a visa for ${dn} before travel, usually from an embassy or consulate.` };
     else if (tok === 'N') r = { status: 'no_admission', detail: `${who(p)} are not currently admitted to ${dn} for regular visits.` };
     else return null;
@@ -329,8 +277,7 @@
 
   // All passports the extension can handle, for the profile dropdowns, sorted by name.
   function passportOptions() {
-    const codes = new Set([...Object.keys(VISA_ROWS), ...HAND_PASSPORTS]);
-    return [...codes].map((c) => [c, countryName(c).replace(/^the /, '')]).sort((a, b) => a[1].localeCompare(b[1]));
+    return Object.keys(VISA_ROWS).map((c) => [c, countryName(c).replace(/^the /, '')]).sort((a, b) => a[1].localeCompare(b[1]));
   }
 
   function passportLabel(p) {
@@ -343,10 +290,51 @@
     return String(code || '').trim().toUpperCase().slice(0, 3);
   }
 
+  // "@MC" stands for a country typed by name that has no airport.
   function airportInfo(code) {
     const c = normalizeCode(code);
+    if (c[0] === '@' && DATA_COUNTRIES[c.slice(1)]) {
+      return { code: c, city: countryName(c.slice(1)), country: c.slice(1) };
+    }
     const a = AIRPORTS[c] || DATA_AIRPORTS[c];
     return a ? { code: c, city: a[0], country: a[1] } : null;
+  }
+
+  const COUNTRY_ALIASES = {
+    usa: 'US', us: 'US', america: 'US', uk: 'GB', england: 'GB', scotland: 'GB',
+    wales: 'GB', uae: 'AE', turkey: 'TR', 'ivory coast': 'CI', holland: 'NL',
+    korea: 'KR', burma: 'MM', 'czech republic': 'CZ', swaziland: 'SZ',
+    macedonia: 'MK', 'cape verde': 'CV', 'east timor': 'TL', macau: 'MO',
+    vatican: 'VA', palestine: 'PS', congo: 'CG', 'hong kong': 'HK'
+  };
+
+  function countryFromName(text) {
+    const name = normCity(text).replace(/^the /, '');
+    if (COUNTRY_ALIASES[name]) return COUNTRY_ALIASES[name];
+    const names = { ...DATA_COUNTRIES, ...COUNTRY_NAMES };
+    return Object.keys(names).find((country) =>
+      normCity(names[country]).replace(/^the /, '') === name ||
+      normCity(DATA_COUNTRIES[country]) === name);
+  }
+
+  function airportIn(country) {
+    const inCountry = (airports) => Object.keys(airports)
+      .filter((code) => airports[code][1] === country);
+    const [known] = inCountry(AIRPORTS);
+    if (known) return known;
+    const bySize = inCountry(DATA_AIRPORTS).sort((a, b) =>
+      'LMS'.indexOf(DATA_AIRPORTS[a][2]) - 'LMS'.indexOf(DATA_AIRPORTS[b][2]));
+    return bySize[0] || `@${country}`;
+  }
+
+  // Turns what someone typed (a code, city or country) into a code, or null.
+  function placeCode(text) {
+    const typed = String(text || '').trim();
+    if (!typed) return '';
+    if (typed.length === 3 && airportInfo(typed)) return normalizeCode(typed);
+    const country = countryFromName(typed);
+    if (country) return airportIn(country);
+    return codeFromCity(typed, true);
   }
 
   // lenient = the text came from a search box labeled "from"/"to", so any known city name counts
@@ -370,6 +358,8 @@
       case 'visa_required': return `${d} visa needed before travel`;
       case 'evisa_required': return `${d} e-visa needed before travel`;
       case 'visa_on_arrival': return `Visa on arrival in ${destName}`;
+      case 'check_entry': return `Check entry rules for ${destName}`;
+      case 'likely_free': return 'Likely no visa needed: confirm';
       case 'no_admission': return 'Entry not currently allowed for this passport';
       case 'eta_required': return `${r.authName || 'Travel authorization'} needed before travel`;
       case 'visa_free': return 'No visa needed for a short visit';
@@ -378,19 +368,51 @@
       case 'domestic': return 'Domestic flight: no visa check';
       case 'citizen': return 'Entering your own country';
       case 'resident': return 'Returning to where you live';
+      case 'resident_unlisted': return 'Re-entry document needed';
       default: return 'Not covered by this prototype yet';
     }
   }
 
+  // The document a traveler would have to get, or undefined.
+  function needFor(result) {
+    if (!result.destination) return undefined;
+    const name = result.destinationName.replace(/^the /, '');
+    const place = { US: 'U.S.', GB: 'UK' }[result.destination] || name;
+    if (result.status === 'visa_required') {
+      return `${SCHENGEN.has(result.destination) ? 'Schengen' : place} visa`;
+    }
+    if (result.status === 'evisa_required') return `${place} e-visa`;
+    if (result.status !== 'eta_required') return undefined;
+    return result.authName === 'Electronic travel authorization'
+      ? `travel authorization for ${name}` : result.authName;
+  }
+
+  // A few words for the route line, where the stop already names the place.
+  function shortFor(result) {
+    if (result.status === 'visa_free' && result.days) {
+      return `No visa for ${result.days} days`;
+    }
+    return {
+      visa_required: 'Visa needed', evisa_required: 'E-visa needed',
+      eta_required: `${result.authName === 'Electronic travel authorization' ? 'Travel authorization' : result.authName} needed`,
+      visa_on_arrival: 'Visa on arrival', no_admission: 'Entry not allowed',
+      visa_free: 'No visa needed', visa_free_conditional: 'May not need a visa',
+      has_visa: 'Visa on file', domestic: 'No border check',
+      citizen: 'Your country', resident: 'Where you live',
+      resident_unlisted: 'Re-entry document?',
+      check_entry: 'Check entry rules', likely_free: 'Likely no visa, confirm'
+    }[result.status] || 'No data yet';
+  }
+
   const TONE = {
     visa_required: 'danger', evisa_required: 'danger', no_admission: 'danger',
-    eta_required: 'warn', visa_on_arrival: 'warn', visa_free_conditional: 'warn',
-    visa_free: 'ok', citizen: 'ok', domestic: 'ok', has_visa: 'info', resident: 'info', unknown: 'muted'
+    eta_required: 'danger', visa_on_arrival: 'warn', visa_free_conditional: 'warn',
+    visa_free: 'ok', citizen: 'ok', domestic: 'ok', has_visa: 'info', resident: 'info', resident_unlisted: 'warn', check_entry: 'warn', likely_free: 'warn', unknown: 'muted'
   };
 
   /**
    * profile: { passport, residence, heldVisas: [] }
-   * trip:    { from, to, via, purpose }
+   * trip:    { from, to, purpose }; connections are checked in transit.js
    * overrides (demo only): { versions: {JP: 2}, notes: {JP: '...'} }
    */
   function evaluateTrip(profile, trip, overrides) {
@@ -398,37 +420,52 @@
     const dest = airportInfo(trip.to);
     const held = new Set((profile && profile.heldVisas) || []);
     const p = profile && profile.passport;
+    const holdsVisaFor = (country) =>
+      held.has(country) || (SCHENGEN.has(country) && held.has('SCHENGEN'));
+    const livesIn = (country) => {
+      const area = SCHENGEN.has(country) ? 'SCHENGEN' : country;
+      return held.has(`${area}_PR`) || held.has(`${area}_RES`);
+    };
 
     if (!dest) {
       return finish({ status: 'unknown', destination: null, detail: `"${normalizeCode(trip.to) || '?'}" is not an airport this prototype knows yet.`, steps: [] });
     }
 
-    const D = DESTINATIONS[dest.country];
+    const territories = root.VPCTerritories;
+    const country = territories.entryCountry(dest.country);
+    const D = DESTINATIONS[country];
     const destName = countryName(dest.country);
     const base = {
       destination: dest.country,
       version: (overrides.versions && overrides.versions[dest.country]) || (D ? D.version : 1),
       changeNote: (overrides.notes && overrides.notes[dest.country]) || null,
-      source: D ? D.source : null
+      source: territories.SAME_ENTRY_SITE[dest.country] || (D ? D.source : null)
     };
 
     let r;
     const origin = airportInfo(trip.from);
-    if (origin && origin.country === dest.country) {
+    const isSameArea = origin && territories.borderArea(origin.country) === territories.borderArea(dest.country);
+    if (isSameArea) {
       r = {
         status: 'domestic',
         detail: `This flight stays inside ${destName}, so there is no border or visa check. Bring a valid photo ID, and if you are not a citizen, carry your passport and immigration documents too.`,
         steps: []
       };
-    } else if (p && p === dest.country) {
+    } else if (p && p === country) {
       r = { status: 'citizen', detail: `You are travelling on a ${PASSPORT_ADJ[p] || destName} passport into ${destName}. Bring a valid passport.`, steps: [] };
-    } else if ((profile && profile.residence === dest.country) || (dest.country === 'US' && held.has('US_PR'))) {
+    } else if (profile && profile.residence === country && !livesIn(country) && !holdsVisaFor(country)) {
       r = {
-        status: 'resident',
-        detail: `You marked ${destName} as where you live. Re-entry depends on your status documents (for example a green card, residence permit, or student visa and school paperwork), which this prototype does not check. Confirm them with your school or immigration office before you travel.`,
+        status: 'resident_unlisted',
+        detail: `You live in ${destName}, but no valid document here lets you back in. Re-entry depends on your visa, permit or school paperwork.`,
         steps: dest.country === 'US' ? [L('CBP travel guidance', 'https://www.cbp.gov/travel')] : []
       };
-    } else if (held.has(dest.country)) {
+    } else if ((profile && profile.residence === country) || livesIn(country)) {
+      r = {
+        status: 'resident',
+        detail: `You live in ${destName} or hold residence there. Re-entry depends on your status documents (for example a green card, residence permit, or student visa and school paperwork), which this prototype does not check. Confirm them with your school or immigration office before you travel.`,
+        steps: dest.country === 'US' ? [L('CBP travel guidance', 'https://www.cbp.gov/travel')] : []
+      };
+    } else if (holdsVisaFor(country)) {
       r = {
         status: 'has_visa',
         detail: `You marked a ${destName} visa as held. Confirm it is still valid on your travel dates, matches your purpose, and has entries left.`,
@@ -438,13 +475,20 @@
         r.steps.push(L('Check your EVUS enrollment (10-year B visas on Chinese passports)', 'https://www.evus.gov/'));
       }
     } else {
-      // 1. Hand-checked rule, if it was written for this passport; 2. otherwise the dataset.
-      if (D && HAND_PASSPORTS.has(p)) r = Object.assign({ basis: 'checked' }, D.rule(p, held));
-      else r = fromDataset(p, dest.country);
-      // 3. "Visa you already hold" exceptions (e.g. Mexico accepts a valid U.S. visa) for any passport.
-      const ex = r && NEEDS_SOMETHING.has(r.status) && D && D.exceptions ? D.exceptions(p, held) : null;
-      if (ex) r = Object.assign({ basis: 'checked' }, ex);
-      if (!r) r = { status: 'unknown', detail: `There is no entry information for this passport and ${destName} yet.`, steps: [] };
+      const details = D || NO_DETAILS;
+      r = fromDataset(p, country);
+      // A visa the traveler already holds can change the dataset's answer.
+      const exception = r && NEEDS_SOMETHING.has(r.status) && details.exceptions
+        ? details.exceptions(p, held, profile.residence) : null;
+      if (exception) r = { basis: 'written', ...exception, steps: [] };
+      if (!r) {
+        const traveler = { passport: p, held };
+        r = { steps: [], ...territories.entry(traveler, dest.country, destName, (code) => fromDataset(p, code)) };
+      }
+      if (r.status === 'eta_required') {
+        r.authName = r.authName || details.etaName || 'Electronic travel authorization';
+      }
+      r.steps = [...(details.links[r.status] || []), ...r.steps];
     }
 
     if (base.source && r.status !== 'domestic' && !r.steps.some((s) => s.url === base.source.url)) {
@@ -458,26 +502,22 @@
       res.destinationName = res.destination ? countryName(res.destination) : null;
       const h = headlineFor(res.status, res.destinationName || 'Destination', res);
       res.headline = h.charAt(0).toUpperCase() + h.slice(1);
-      res.basis = res.basis || (['domestic', 'citizen', 'resident', 'has_visa'].includes(res.status) ? 'profile' : res.status === 'unknown' ? null : 'checked');
-      res.datasetUpdated = VISA_UPDATED;
+      res.basis = res.basis || (['domestic', 'citizen', 'resident', 'resident_unlisted', 'has_visa'].includes(res.status) ? 'profile' : res.status === 'unknown' ? null : 'written');
+      res.short = shortFor(res);
+      res.need = needFor(res);
       res.tone = TONE[res.status] || 'muted';
-      res.heldForDestination = res.destination ? held.has(res.destination) : false;
-      const via = airportInfo(trip.via);
-      res.transitNote = via
-        ? `Connection in ${via.city} (${countryName(via.country)}): transit rules are not checked in this prototype. Check whether you need a transit visa.`
-        : null;
-      res.rulesReviewed = RULES_REVIEWED;
+      res.heldForDestination = res.destination ? holdsVisaFor(res.destination) : false;
       return res;
     }
   }
 
   // A compact fingerprint used to decide whether a saved trip's guidance changed.
   function snapshotOf(result) {
-    return { status: result.status, version: result.version, headline: result.headline };
+    return { status: result.status, version: result.version, headline: result.headline, short: result.short };
   }
 
   root.VPC = {
-    RULES_REVIEWED, COUNTRIES, COUNTRY_NAMES, PASSPORT_ADJ, passportOptions, passportLabel, HELD_OPTIONS, EXAMPLE_PROFILES, AIRPORTS, DESTINATIONS,
-    countryName, normalizeCode, airportInfo, codeFromCity, evaluateTrip, snapshotOf
+    SCHENGEN, COUNTRY_NAMES, PASSPORT_ADJ, passportOptions, passportLabel, AIRPORTS, DESTINATIONS,
+    countryName, normalizeCode, airportInfo, placeCode, codeFromCity, evaluateTrip, snapshotOf
   };
 })(typeof self !== 'undefined' ? self : globalThis);

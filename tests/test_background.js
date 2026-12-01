@@ -17,7 +17,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(dir+'/background.js','utf8'),ctx);
 const V=ctx.VPC; const profile={passport:'CN',residence:'US',heldVisas:[]};
 const trip={id:'a',from:'JFK',to:'HND',via:'',purpose:'Tourism',profile};
-trip.snapshot=V.snapshotOf(V.evaluateTrip(profile,trip,{})); data.savedTrips=[trip];
+trip.snapshot=ctx.VPCTransit.snapshotOf(ctx.VPCTransit.checkTrip(profile,trip)); data.savedTrips=[trip];
 const send=()=>new Promise(r=>msgHandler({type:'recheck'},null,r));
 (async()=>{
   let r=await send(); console.log('no change ->',r, 'notifications', notes.length);
@@ -25,7 +25,7 @@ const send=()=>new Promise(r=>msgHandler({type:'recheck'},null,r));
   r=await send(); console.log('after simulated change ->',r,'notification:',notes[0]&&notes[0].title,'|',notes[0]&&notes[0].message);
   r=await send(); console.log('recheck again (no duplicate alert) ->',r,'notifications',notes.length);
   ctx.__granted=true; await ctx.__sync(); console.log('after allowing all sites, registered:', JSON.stringify(ctx.__registered));
-  const regOk = ctx.__registered.length===1 && ctx.__registered[0].js.join()==='airports-data.js,rules.js,detector.js,content.js';
+  const regOk = ctx.__registered.length===1 && ctx.__registered[0].js.join()==='airports-data.js,territories.js,rules.js,itinerary.js,detector.js,content.js';
   ctx.__granted=false; await ctx.__sync(); console.log('after removing, registered:', JSON.stringify(ctx.__registered));
   const ok = notes.length===1 && data.savedTrips[0].change && regOk && ctx.__registered.length===0;
   console.log(ok?'ALL PASSED':'FAILED'); process.exit(ok?0:1);

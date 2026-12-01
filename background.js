@@ -2,7 +2,7 @@
  * - Opens the side panel when the toolbar icon is clicked.
  * - Rechecks saved trips on a schedule and notifies when their guidance changes.
  */
-importScripts('airports-data.js', 'visa-data.js', 'rules.js');
+importScripts('airports-data.js', 'visa-data.js', 'territories.js', 'rules.js', 'travelers.js', 'transit.js');
 
 const RECHECK_ALARM = 'recheck-saved-trips';
 
@@ -25,7 +25,7 @@ async function syncAllSitesDetector() {
     const script = {
       id: ALL_SITES_SCRIPT_ID,
       matches: [ALL_SITES],
-      js: ['airports-data.js', 'rules.js', 'detector.js', 'content.js'],
+      js: ['airports-data.js', 'territories.js', 'rules.js', 'itinerary.js', 'detector.js', 'content.js'],
       runAt: 'document_idle'
     };
     if (granted && existing.length === 0) {
@@ -65,16 +65,18 @@ async function recheckSavedTrips() {
   for (const t of savedTrips) {
     // Use the profile details saved with the trip, so editing your profile later
     // doesn't look like a policy change.
-    const result = self.VPC.evaluateTrip(t.profile, t, demoOverrides);
-    const now = self.VPC.snapshotOf(result);
-    const differs = now.status !== t.snapshot.status || now.version !== t.snapshot.version;
+    const checked = self.VPCTransit.checkTrip(t.profile, t, demoOverrides);
+    const result = checked.main;
+    const differs = self.VPCTransit.hasChanged(checked, t.snapshot);
 
     if (differs && !t.change) {
       newlyChanged++;
       t.change = {
         detectedAt: Date.now(),
         headline: result.headline,
-        note: result.changeNote || `Result changed from "${t.snapshot.headline}" to "${result.headline}".`
+        note: result.changeNote || (result.headline === t.snapshot.headline
+          ? 'A layover or return answer changed.'
+          : `${t.snapshot.headline} → ${result.headline}`)
       };
       chrome.notifications.create(`trip-${t.id}`, {
         type: 'basic',
