@@ -106,8 +106,8 @@
       return VPC.codeFromCity(t);
     }
 
-    const pair = (from, to, method, via) =>
-      from && to && from !== to ? { from, to, via: via && via !== from && via !== to ? via : '', method } : null;
+    const pair = (from, to, method) =>
+      from && to && from !== to ? { from, to, method } : null;
 
     // For a search box: an exact known airport code anywhere in its value, label or button
     // text wins ("Where to? London LHR" -> LHR, not the city code LON); then an unknown code
@@ -250,7 +250,7 @@
     return h.pair(from, to, 'the flight results');
   }
 
-  function detectFromSignals(sig, VPC) {
+  function searchedRoute(sig, VPC) {
     const h = makeHelpers(VPC);
     const text = () => (typeof sig.text === 'function' ? sig.text() : sig.text || '');
     return fromSiteUrl(sig.href, h) ||
@@ -262,5 +262,33 @@
       null;
   }
 
-  root.VPCDetect = { collectPageSignals, detectFromSignals, classifyLabel };
+  // Adds the chosen flights (from the link or a clicked result) to the route.
+  function detectFromSignals(sig, VPC, clicked) {
+    const I = root.VPCItinerary;
+    const linkSlices = I.slicesFromLink(sig.href);
+    let route = searchedRoute(sig, VPC);
+    if (linkSlices.length > 0) {
+      const [outbound] = linkSlices;
+      route = {
+        from: I.firstAirport(outbound), to: I.lastAirport(outbound),
+        method: 'the selected flight'
+      };
+    }
+    if (!route) return null;
+    const countryOf = (code) => (VPC.airportInfo(code) || {}).country;
+    const chosen = I.combine(linkSlices, clicked, route, countryOf);
+    if (chosen.slices.length > 0 && linkSlices.length === 0) {
+      route = {
+        from: I.firstAirport(chosen.slices[0]),
+        to: I.lastAirport(chosen.slices[0]), method: 'the flight you clicked'
+      };
+    }
+    return { ...route, slices: chosen.slices, incomplete: chosen.incomplete };
+  }
+
+  function isAirportCode(code, VPC) {
+    return !NOT_AIRPORTS.has(code) && !!VPC.airportInfo(code);
+  }
+
+  root.VPCDetect = { searchedRoute, isAirportCode, collectPageSignals, detectFromSignals, classifyLabel };
 })(typeof self !== 'undefined' ? self : globalThis);

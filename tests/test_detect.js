@@ -1,9 +1,11 @@
 // Run from the repository root: node tests/test_detect.js .
 // Tests detector.js against signals captured from real pages (Nov 22 2026) plus synthetic airline cases.
 const fs = require('fs'), vm = require('vm'), dir = process.argv[2];
-const ctx = { URL, URLSearchParams }; ctx.self = ctx; vm.createContext(ctx);
+const ctx = { URL, URLSearchParams, atob }; ctx.self = ctx; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(dir + '/airports-data.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(dir + '/territories.js', 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(dir + '/rules.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(dir + '/itinerary.js', 'utf8'), ctx);
 vm.runInContext(fs.readFileSync(dir + '/detector.js', 'utf8'), ctx);
 const { VPC, VPCDetect } = ctx;
 const F = (role, label, value = '', text = '') => ({ role, label, value, text });
